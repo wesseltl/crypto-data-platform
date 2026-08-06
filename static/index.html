@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto Market-Data Platform</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#222b36; --text:#e6edf3; --dim:#8b98a5;
+          --up:#26a17b; --down:#e5534b; --accent:#3fb6d3; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:1.4rem 1.1rem 3rem; }
+  h1 { font-size:1.15rem; margin:0 0 .2rem; font-weight:650; }
+  .sub { color:var(--dim); font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.75rem;
+         letter-spacing:.05em; margin-bottom:1.1rem; }
+  .tabs { display:flex; gap:.4rem; margin-bottom:1rem; flex-wrap:wrap; }
+  .tab { font-family:ui-monospace,Menlo,monospace; font-size:.85rem; color:var(--dim); cursor:pointer;
+         background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.45rem .9rem; }
+  .tab.active { color:#0d1117; background:var(--accent); border-color:var(--accent); font-weight:600; }
+  .price { font-family:ui-monospace,Menlo,monospace; font-size:2rem; font-weight:600; margin:.2rem 0; }
+  .meta { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.8rem; margin-bottom:1rem; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:.8rem; }
+  canvas { width:100%; height:340px; display:block; }
+  .legend { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.7rem; margin-top:.5rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Crypto Market-Data Platform</h1>
+  <div class="sub">live trades → SQLite → OHLCV aggregation → this dashboard</div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="price" id="price">—</div>
+  <div class="meta" id="meta">loading…</div>
+
+  <div class="card"><canvas id="chart"></canvas></div>
+  <div class="legend" id="legend">1-minute candles · green = up · red = down</div>
+</div>
+
+<script>
+let symbol = null, interval = "1m";
+
+async function j(url){ const r = await fetch(url); return r.json(); }
+
+async function init(){
+  const { symbols } = await j("/symbols");
+  const tabs = document.getElementById("tabs");
+  symbols.forEach((s,i) => {
+    const b = document.createElement("button");
+    b.className = "tab" + (i===0 ? " active" : "");
+    b.textContent = s;
+    b.onclick = () => { symbol = s; document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+                        b.classList.add("active"); refresh(); };
+    tabs.appendChild(b);
+  });
+  symbol = symbols[0] || null;
+  refresh();
+  setInterval(refresh, 5000);
+}
+
+async function refresh(){
+  if(!symbol) { document.getElementById("meta").textContent = "no data — run the collector"; return; }
+  const [px, st, cd] = await Promise.all([
+    j(`/price?symbol=${symbol}`), j(`/stats?symbol=${symbol}`), j(`/candles?symbol=${symbol}&interval=${interval}&limit=60`)]);
+  const p = px.price ? px.price.price : null;
+  document.getElementById("price").textContent = p!=null ? "$"+p.toLocaleString(undefined,{maximumFractionDigits:2}) : "—";
+  document.getElementById("meta").textContent =
+     `${st.trades} trades  ·  volume ${(st.volume||0).toLocaleString(undefined,{maximumFractionDigits:2})}  ·  ${cd.candles.length} candles`;
+  draw(cd.candles);
+}
+
+function draw(candles){
+  const cv = document.getElementById("chart"), dpr = window.devicePixelRatio||1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const ctx = cv.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  if(!candles.length){ return; }
+  const cs = getComputedStyle(document.documentElement);
+  const up = cs.getPropertyValue("--up").trim(), down = cs.getPropertyValue("--down").trim(),
+        dim = cs.getPropertyValue("--dim").trim();
+  const mL=6, mR=58, mT=10, mB=8, pw=W-mL-mR, ph=H-mT-mB;
+  const lo = Math.min(...candles.map(c=>c.low)), hi = Math.max(...candles.map(c=>c.high));
+  const pad=(hi-lo)*0.06||1, mn=lo-pad, mx=hi+pad;
+  const Y = v => mT + (mx-v)/(mx-mn)*ph;
+  const n = candles.length, cw = pw/n, bw = Math.max(1, cw*0.6);
+  candles.forEach((c,i) => {
+    const x = mL + i*cw + cw/2, col = c.close>=c.open ? up : down;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, Y(c.high)); ctx.lineTo(x, Y(c.low)); ctx.stroke();     // wick
+    const yo=Y(c.open), yc=Y(c.close);
+    ctx.fillRect(x-bw/2, Math.min(yo,yc), bw, Math.max(1, Math.abs(yc-yo)));               // body
+  });
+  ctx.fillStyle = dim; ctx.font = "11px ui-monospace,Menlo,monospace"; ctx.textAlign="left";
+  ctx.fillText("$"+mx.toFixed(2), W-mR+6, mT+9);
+  ctx.fillText("$"+mn.toFixed(2), W-mR+6, H-mB-1);
+}
+
+init();
+</script>
+</body>
+</html>

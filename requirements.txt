@@ -1,0 +1,8 @@
+# core pipeline (storage + aggregation) — standard library + pandas only
+pandas>=2.0
+
+# next stages:
+# websockets>=12     # live trade ingestion (collector.py)
+# fastapi>=0.110     # query API (api.py)
+# uvicorn>=0.29      # ASGI server for the API
+# pytest>=8.0        # tests

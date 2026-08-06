@@ -1,0 +1,12 @@
+# generated database (recreated by the collector / load_and_demo)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+*.swp
