@@ -57,7 +57,8 @@ Follow one trade through the system:
 | `marketdata/aggregator.py` | **The core** — turns raw trades into OHLCV + VWAP candles. |
 | `marketdata/quality.py` | Data-quality checks — finds gaps in the candle time-series and reports coverage. |
 | `marketdata/volatility.py` | Analytics — EWMA volatility forecast (RiskMetrics λ=0.94) → expected-range bands. Forecasts *range*, not direction. |
-| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/volatility`, `/symbols`, plus the dashboard. |
+| `marketdata/anomaly.py` | Analytics — flags unusual candles (price moves / volume spikes) with a robust modified z-score (median/MAD). Descriptive, not predictive. |
+| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/volatility`, `/anomalies`, `/symbols`, plus the dashboard. |
 | `static/index.html` | Live candlestick dashboard, no external libraries. |
 | `tests/test_core.py` | Unit tests for the storage + aggregation logic. |
 | `load_and_demo.py` | Runs the full pipeline on already-captured trades. |
@@ -89,6 +90,11 @@ Follow one trade through the system:
   expected-range bands. It deliberately forecasts **range, not direction**: which way price goes next is
   a coin flip and the code never pretends otherwise. Exposed at `GET /volatility?symbol=BTC&interval=1h`
   and shown live on the dashboard.
+- **Anomaly detection with robust statistics.** `anomaly.py` flags candles that are unusual vs. recent
+  history — outsized price moves and volume spikes — using the modified z-score (median + MAD), which
+  the outliers themselves can't distort the way a mean/std would. It's **descriptive, not predictive**:
+  it says what already happened is unusual, never what comes next. Exposed at `GET /anomalies` and marked
+  ▲ on the dashboard.
 
 ## Run it
 

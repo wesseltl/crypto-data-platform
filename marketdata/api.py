@@ -8,6 +8,7 @@ Endpoints:
     GET /stats?symbol=BTC                  -> trade count, span, volume, last price
     GET /gaps?symbol=BTC&interval=1m       -> candle-coverage / missing-bucket report
     GET /volatility?symbol=BTC&interval=1h -> EWMA volatility forecast + expected-range bands
+    GET /anomalies?symbol=BTC&interval=1h  -> unusual price-move / volume-spike candles (robust z-score)
 
 Run:  python3 marketdata/api.py 8000     (then open http://localhost:8000)
 In production this is a drop-in swap for FastAPI; the query logic (storage.*) is unchanged.
@@ -23,7 +24,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from marketdata import quality, storage, volatility
+from marketdata import anomaly, quality, storage, volatility
 from marketdata.aggregator import INTERVAL_MS
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -80,6 +81,11 @@ class Handler(BaseHTTPRequestHandler):
                 if interval not in INTERVAL_MS:
                     return self._send({"error": f"unknown interval {interval!r}"}, 400)
                 return self._send(volatility.forecast_from_db(con, q.get("symbol", ""), interval))
+            if u.path == "/anomalies":
+                interval = q.get("interval", "1h")
+                if interval not in INTERVAL_MS:
+                    return self._send({"error": f"unknown interval {interval!r}"}, 400)
+                return self._send(anomaly.detect_from_db(con, q.get("symbol", ""), interval))
             return self._send({"error": "unknown endpoint"}, 404)
         finally:
             con.close()

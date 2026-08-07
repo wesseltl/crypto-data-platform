@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from marketdata import aggregator, backfill, quality, storage, volatility
+from marketdata import aggregator, anomaly, backfill, quality, storage, volatility
 
 
 class TestAggregator(unittest.TestCase):
@@ -133,6 +133,38 @@ class TestVolatility(unittest.TestCase):
         f = volatility.forecast([], "1h")
         self.assertEqual(f["n_returns"], 0)
         self.assertEqual(f["sigma_period"], 0.0)
+
+
+def _flat_candles(n, price=100.0, vol=1.0):
+    return [{"open_ms": i * 60_000, "open": price, "high": price, "low": price,
+             "close": price, "volume": vol} for i in range(n)]
+
+
+class TestAnomaly(unittest.TestCase):
+    def test_modified_zscore_flags_outlier(self):
+        z = anomaly.modified_zscores([1, 1, 1, 1, 1, 1, 1, 1, 50])
+        self.assertGreater(abs(z[-1]), 3.5)         # the 50 is flagged
+        self.assertLess(abs(z[0]), 3.5)             # the ordinary values are not
+
+    def test_detect_volume_spike(self):
+        candles = _flat_candles(20)
+        candles[10]["volume"] = 100.0               # a clear spike
+        rep = anomaly.detect(candles)
+        spikes = [a for a in rep["anomalies"] if a["kind"] == "volume_spike"]
+        self.assertTrue(spikes)
+        self.assertEqual(spikes[0]["open_ms"], 10 * 60_000)
+
+    def test_detect_price_move(self):
+        candles = _flat_candles(20)
+        candles[10]["close"] = 130.0                # a sharp jump
+        rep = anomaly.detect(candles)
+        self.assertTrue(any(a["kind"] == "price_move" for a in rep["anomalies"]))
+
+    def test_quiet_series_has_no_anomalies(self):
+        self.assertEqual(anomaly.detect(_flat_candles(30))["count"], 0)
+
+    def test_empty_is_safe(self):
+        self.assertEqual(anomaly.detect([])["count"], 0)
 
 
 if __name__ == "__main__":

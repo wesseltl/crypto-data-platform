@@ -42,13 +42,14 @@
   <div class="meta" id="meta">loading…</div>
 
   <div class="forecast" id="forecast"></div>
+  <div class="forecast" id="anomaly"></div>
 
   <div class="card"><canvas id="chart"></canvas></div>
   <div class="legend" id="legend">1-minute candles · green = up · red = down</div>
 </div>
 
 <script>
-let symbol = null, interval = "1m";
+let symbol = null, interval = "1m", anomSet = new Set();
 
 async function j(url){ const r = await fetch(url); return r.json(); }
 
@@ -70,16 +71,33 @@ async function init(){
 
 async function refresh(){
   if(!symbol) { document.getElementById("meta").textContent = "no data — run the collector"; return; }
-  const [px, st, cd, vf] = await Promise.all([
+  const [px, st, cd, vf, an] = await Promise.all([
     j(`/price?symbol=${symbol}`), j(`/stats?symbol=${symbol}`),
     j(`/candles?symbol=${symbol}&interval=${interval}&limit=60`),
-    j(`/volatility?symbol=${symbol}&interval=${interval}`)]);
+    j(`/volatility?symbol=${symbol}&interval=${interval}`),
+    j(`/anomalies?symbol=${symbol}&interval=${interval}`)]);
   const p = px.price ? px.price.price : null;
   document.getElementById("price").textContent = p!=null ? "$"+p.toLocaleString(undefined,{maximumFractionDigits:2}) : "—";
   document.getElementById("meta").textContent =
      `${st.trades} trades  ·  volume ${(st.volume||0).toLocaleString(undefined,{maximumFractionDigits:2})}  ·  ${cd.candles.length} candles`;
   renderForecast(vf);
+  renderAnomalies(an);
   draw(cd.candles);
+}
+
+function renderAnomalies(an){
+  const el = document.getElementById("anomaly");
+  const list = (an && an.anomalies) || [];
+  anomSet = new Set(list.map(a => a.open_ms));
+  const nMove = list.filter(a => a.kind === "price_move").length;
+  const nVol = list.filter(a => a.kind === "volume_spike").length;
+  el.innerHTML = list.length
+    ? `<div class="flabel">Anomaly detection · robust z-score (median / MAD)</div>` +
+      `<div class="frow"><span>▲ <b>${list.length}</b> unusual candles</span>` +
+      `<span>${nMove} sharp moves</span><span>${nVol} volume spikes</span></div>` +
+      `<div class="fnote">Marked ▲ on the chart. Descriptive — flags what was unusual vs. recent history, not a prediction.</div>`
+    : `<div class="flabel">Anomaly detection · robust z-score (median / MAD)</div>` +
+      `<div class="fnote">No unusual candles in the current view.</div>`;
 }
 
 function renderForecast(vf){
@@ -118,6 +136,12 @@ function draw(candles){
     ctx.beginPath(); ctx.moveTo(x, Y(c.high)); ctx.lineTo(x, Y(c.low)); ctx.stroke();     // wick
     const yo=Y(c.open), yc=Y(c.close);
     ctx.fillRect(x-bw/2, Math.min(yo,yc), bw, Math.max(1, Math.abs(yc-yo)));               // body
+  });
+  ctx.fillStyle = "#e3b341";                                                               // anomaly markers
+  candles.forEach((c,i) => {
+    if(!anomSet.has(c.open_ms)) return;
+    const x = mL + i*cw + cw/2, my = Math.max(Y(c.high)-6, mT+6);
+    ctx.beginPath(); ctx.moveTo(x, my-6); ctx.lineTo(x-4, my); ctx.lineTo(x+4, my); ctx.closePath(); ctx.fill();
   });
   ctx.fillStyle = dim; ctx.font = "11px ui-monospace,Menlo,monospace"; ctx.textAlign="left";
   ctx.fillText("$"+mx.toFixed(2), W-mR+6, mT+9);
