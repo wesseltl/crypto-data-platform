@@ -8,8 +8,7 @@
 from real BTC / ETH / SOL market data, straight out of this pipeline.
 
 A real-time crypto **market-data pipeline**: it ingests live trades, stores them, and turns them into
-clean **OHLCV candles** you can query. This is the shape of the infrastructure that crypto exchanges,
-trading firms, and data vendors run internally.
+clean **OHLCV candles** you can query. It's the kind of pipeline exchanges and data vendors run internally.
 
 Dependency-light: **standard library + pandas only.** SQLite is used for storage, so it runs anywhere
 with zero setup, and the interfaces are written so production databases are a drop-in swap.
@@ -67,7 +66,7 @@ Follow one trade through the system:
 | `tests/test_core.py` | Unit tests for the storage + aggregation logic. |
 | `load_and_demo.py` | Runs the full pipeline on already-captured trades. |
 
-## Key design decisions (the *why*, worth understanding)
+## Key design decisions (the *why*)
 
 - **Trades are the source of truth; candles are a *derived* view.** We store the raw trades and compute
   candles *from* them. That means candles are always re-computable, add a new interval, fix a bug, and
