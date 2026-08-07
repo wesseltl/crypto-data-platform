@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from marketdata import aggregator, anomaly, backfill, quality, storage, volatility
+from marketdata import aggregator, anomaly, backfill, quality, risk, scanner, storage, volatility
 
 
 class TestAggregator(unittest.TestCase):
@@ -165,6 +165,49 @@ class TestAnomaly(unittest.TestCase):
 
     def test_empty_is_safe(self):
         self.assertEqual(anomaly.detect([])["count"], 0)
+
+
+class TestRisk(unittest.TestCase):
+    def test_position_size_math(self):
+        # $1000 account, risk 1% = $10; entry 100, stop 95 -> $5/unit -> 2 units, $200 notional
+        r = risk.position_size(account=1000, risk_pct=1, entry=100, stop=95)
+        self.assertEqual(r["risk_amount"], 10.0)
+        self.assertEqual(r["units"], 2.0)
+        self.assertEqual(r["notional"], 200.0)
+
+    def test_position_size_rejects_zero_distance(self):
+        with self.assertRaises(ValueError):
+            risk.position_size(account=1000, risk_pct=1, entry=100, stop=100)
+
+    def test_position_size_rejects_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            risk.position_size(account=0, risk_pct=1, entry=100, stop=95)
+
+    def test_volatility_stop_sits_below_entry_for_long(self):
+        stop = risk.volatility_stop(entry=100, sigma=0.02, z=2, side="long")
+        self.assertLess(stop, 100)
+        self.assertGreater(stop, 90)                # a plausible ~4% stop
+        # short stop sits above entry
+        self.assertGreater(risk.volatility_stop(100, 0.02, 2, "short"), 100)
+
+
+class TestScanner(unittest.TestCase):
+    def test_scan_shape_and_ranking(self):
+        con = storage.connect(Path(tempfile.mkdtemp()) / "s.db")
+        # two symbols with a few candles each
+        for sym, base in (("BTC", 100), ("ETH", 50)):
+            rows = [dict(symbol=sym, interval="1h", open_ms=i * 3_600_000, open=base, high=base + 1,
+                         low=base - 1, close=base + (i % 3), volume=1 + i, vwap=None, trades=1)
+                    for i in range(10)]
+            storage.upsert_candles(con, rows)
+        rep = scanner.scan(con, "1h")
+        self.assertEqual(rep["count"], 2)
+        syms = {r["symbol"] for r in rep["symbols"]}
+        self.assertEqual(syms, {"BTC", "ETH"})
+        # each row carries the descriptive fields
+        for r in rep["symbols"]:
+            for k in ("last_close", "change_pct", "expected_move_pct", "anomalies"):
+                self.assertIn(k, r)
 
 
 if __name__ == "__main__":

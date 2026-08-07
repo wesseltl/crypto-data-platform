@@ -27,6 +27,19 @@
   .forecast .frow { display:flex; gap:1.3rem; flex-wrap:wrap; font-family:ui-monospace,Menlo,monospace; font-size:.82rem; }
   .forecast b { color:var(--text); font-weight:600; }
   .forecast .fnote { color:var(--dim); font-size:.7rem; margin-top:.45rem; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:.8rem .9rem; margin-top:1rem; }
+  .ptitle { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.68rem; text-transform:uppercase; letter-spacing:.08em; margin-bottom:.5rem; }
+  table.scan { width:100%; border-collapse:collapse; font-family:ui-monospace,Menlo,monospace; font-size:.82rem; }
+  table.scan th { text-align:right; color:var(--dim); font-weight:500; padding:.3rem .4rem; border-bottom:1px solid var(--line); font-size:.7rem; }
+  table.scan th:first-child, table.scan td:first-child { text-align:left; }
+  table.scan td { text-align:right; padding:.35rem .4rem; border-bottom:1px solid var(--line); }
+  table.scan tr.cur td { background:rgba(63,182,211,.10); }
+  table.scan .up { color:var(--up); } table.scan .down { color:var(--down); }
+  .calc label { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.78rem; margin-right:.6rem; }
+  .calc input { width:90px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.35rem .5rem; font-family:ui-monospace,Menlo,monospace; font-size:.82rem; }
+  .calc .cout { margin-top:.6rem; font-family:ui-monospace,Menlo,monospace; font-size:.85rem; }
+  .calc .cout b { color:var(--accent); }
+  .pnote { color:var(--dim); font-size:.7rem; margin-top:.5rem; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:.8rem; }
   canvas { width:100%; height:340px; display:block; }
   .legend { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.7rem; margin-top:.5rem; }
@@ -45,11 +58,27 @@
   <div class="forecast" id="anomaly"></div>
 
   <div class="card"><canvas id="chart"></canvas></div>
-  <div class="legend" id="legend">1-minute candles · green = up · red = down</div>
+  <div class="legend" id="legend">1-minute candles · green = up · red = down · ▲ = anomaly</div>
+
+  <div class="panel">
+    <div class="ptitle">Market scanner · ranked by activity (volatility + anomalies)</div>
+    <table class="scan"><thead><tr><th>Symbol</th><th>Last</th><th>Change</th><th>Exp. move</th><th>Ann. vol</th><th>Anomalies</th></tr></thead>
+      <tbody id="scanbody"></tbody></table>
+    <div class="pnote">Descriptive attention list — what's moving, not what to buy.</div>
+  </div>
+
+  <div class="panel calc">
+    <div class="ptitle">Position-size calculator · risk-based</div>
+    <label>Account $ <input id="acct" type="number" value="1000" min="0"></label>
+    <label>Risk % <input id="riskpct" type="number" value="1" min="0" step="0.1"></label>
+    <div class="cout" id="cout"></div>
+    <div class="pnote">Sizes a position so one trade risks your chosen % with a 2σ volatility stop —
+      direction-agnostic, not advice to trade.</div>
+  </div>
 </div>
 
 <script>
-let symbol = null, interval = "1m", anomSet = new Set();
+let symbol = null, interval = "1m", anomSet = new Set(), curSigma = 0, curLast = 0;
 
 async function j(url){ const r = await fetch(url); return r.json(); }
 
@@ -65,24 +94,54 @@ async function init(){
     tabs.appendChild(b);
   });
   symbol = symbols[0] || null;
+  document.getElementById("acct").addEventListener("input", updateCalc);
+  document.getElementById("riskpct").addEventListener("input", updateCalc);
   refresh();
   setInterval(refresh, 5000);
 }
 
 async function refresh(){
   if(!symbol) { document.getElementById("meta").textContent = "no data — run the collector"; return; }
-  const [px, st, cd, vf, an] = await Promise.all([
+  const [px, st, cd, vf, an, sc] = await Promise.all([
     j(`/price?symbol=${symbol}`), j(`/stats?symbol=${symbol}`),
     j(`/candles?symbol=${symbol}&interval=${interval}&limit=60`),
     j(`/volatility?symbol=${symbol}&interval=${interval}`),
-    j(`/anomalies?symbol=${symbol}&interval=${interval}`)]);
+    j(`/anomalies?symbol=${symbol}&interval=${interval}`),
+    j(`/scan?interval=${interval}`)]);
   const p = px.price ? px.price.price : null;
   document.getElementById("price").textContent = p!=null ? "$"+p.toLocaleString(undefined,{maximumFractionDigits:2}) : "—";
   document.getElementById("meta").textContent =
      `${st.trades} trades  ·  volume ${(st.volume||0).toLocaleString(undefined,{maximumFractionDigits:2})}  ·  ${cd.candles.length} candles`;
   renderForecast(vf);
   renderAnomalies(an);
+  renderScan(sc);
+  curSigma = (vf && vf.sigma_period) || 0;
+  curLast = (vf && vf.last_close) || 0;
+  updateCalc();
   draw(cd.candles);
+}
+
+function renderScan(sc){
+  const rows = (sc && sc.symbols) || [];
+  const f = n => n.toLocaleString(undefined,{maximumFractionDigits:2});
+  document.getElementById("scanbody").innerHTML = rows.map(r => {
+    const cls = r.change_pct>=0 ? "up" : "down", sign = r.change_pct>=0 ? "+" : "";
+    return `<tr class="${r.symbol===symbol?"cur":""}"><td>${r.symbol}</td><td>$${f(r.last_close)}</td>` +
+      `<td class="${cls}">${sign}${r.change_pct.toFixed(2)}%</td><td>±${r.expected_move_pct.toFixed(2)}%</td>` +
+      `<td>${r.annualized_vol_pct!=null?r.annualized_vol_pct.toFixed(0)+"%":"—"}</td><td>${r.anomalies}</td></tr>`;
+  }).join("");
+}
+
+function updateCalc(){
+  const acct = parseFloat(document.getElementById("acct").value)||0;
+  const riskPct = parseFloat(document.getElementById("riskpct").value)||0;
+  const out = document.getElementById("cout");
+  if(acct<=0 || riskPct<=0 || curSigma<=0 || curLast<=0){ out.textContent = "enter an account size and risk %"; return; }
+  const stop = curLast*Math.exp(-2*curSigma), perUnit = Math.abs(curLast-stop), riskAmt = acct*riskPct/100;
+  const units = riskAmt/perUnit, notional = units*curLast, f = n => n.toLocaleString(undefined,{maximumFractionDigits:6});
+  out.innerHTML = `risk <b>$${riskAmt.toLocaleString(undefined,{maximumFractionDigits:2})}</b> · 2σ stop ` +
+    `<b>$${stop.toLocaleString(undefined,{maximumFractionDigits:2})}</b> (${((curLast-stop)/curLast*100).toFixed(2)}% away) · ` +
+    `size <b>${f(units)} ${symbol}</b> (≈ $${notional.toLocaleString(undefined,{maximumFractionDigits:2})} notional)`;
 }
 
 function renderAnomalies(an){

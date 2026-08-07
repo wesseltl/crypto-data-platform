@@ -9,6 +9,8 @@ Endpoints:
     GET /gaps?symbol=BTC&interval=1m       -> candle-coverage / missing-bucket report
     GET /volatility?symbol=BTC&interval=1h -> EWMA volatility forecast + expected-range bands
     GET /anomalies?symbol=BTC&interval=1h  -> unusual price-move / volume-spike candles (robust z-score)
+    GET /scan?interval=1h                   -> descriptive activity scan across all symbols
+    GET /risk?symbol=BTC&interval=1h&account=1000&risk_pct=1&z=2&side=long  -> position sizing by risk
 
 Run:  python3 marketdata/api.py 8000     (then open http://localhost:8000)
 In production this is a drop-in swap for FastAPI; the query logic (storage.*) is unchanged.
@@ -24,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from marketdata import anomaly, quality, storage, volatility
+from marketdata import anomaly, quality, risk, scanner, storage, volatility
 from marketdata.aggregator import INTERVAL_MS
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -86,6 +88,24 @@ class Handler(BaseHTTPRequestHandler):
                 if interval not in INTERVAL_MS:
                     return self._send({"error": f"unknown interval {interval!r}"}, 400)
                 return self._send(anomaly.detect_from_db(con, q.get("symbol", ""), interval))
+            if u.path == "/scan":
+                interval = q.get("interval", "1h")
+                if interval not in INTERVAL_MS:
+                    return self._send({"error": f"unknown interval {interval!r}"}, 400)
+                return self._send(scanner.scan(con, interval))
+            if u.path == "/risk":
+                interval = q.get("interval", "1h")
+                if interval not in INTERVAL_MS:
+                    return self._send({"error": f"unknown interval {interval!r}"}, 400)
+                try:
+                    account = float(q.get("account", 1000))
+                    risk_pct = float(q.get("risk_pct", 1))
+                    z = float(q.get("z", 2))
+                    side = q.get("side", "long")
+                    return self._send(risk.size_from_volatility(
+                        con, q.get("symbol", ""), interval, account, risk_pct, z, side))
+                except ValueError as e:
+                    return self._send({"error": str(e)}, 400)
             return self._send({"error": "unknown endpoint"}, 404)
         finally:
             con.close()

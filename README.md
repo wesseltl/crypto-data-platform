@@ -58,7 +58,9 @@ Follow one trade through the system:
 | `marketdata/quality.py` | Data-quality checks — finds gaps in the candle time-series and reports coverage. |
 | `marketdata/volatility.py` | Analytics — EWMA volatility forecast (RiskMetrics λ=0.94) → expected-range bands. Forecasts *range*, not direction. |
 | `marketdata/anomaly.py` | Analytics — flags unusual candles (price moves / volume spikes) with a robust modified z-score (median/MAD). Descriptive, not predictive. |
-| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/volatility`, `/anomalies`, `/symbols`, plus the dashboard. |
+| `marketdata/scanner.py` | Analytics — a cross-symbol activity scan (volatility + anomalies), ranked. An attention list, not a buy list. |
+| `marketdata/risk.py` | Analytics — position sizing by risk with a volatility-based stop. Direction-agnostic; the size *is* the protection. |
+| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/volatility`, `/anomalies`, `/scan`, `/risk`, `/symbols`, plus the dashboard. |
 | `static/index.html` | Live candlestick dashboard, no external libraries. |
 | `tests/test_core.py` | Unit tests for the storage + aggregation logic. |
 | `load_and_demo.py` | Runs the full pipeline on already-captured trades. |
@@ -95,6 +97,11 @@ Follow one trade through the system:
   the outliers themselves can't distort the way a mean/std would. It's **descriptive, not predictive**:
   it says what already happened is unusual, never what comes next. Exposed at `GET /anomalies` and marked
   ▲ on the dashboard.
+- **Analytics stay on the honest side of the line.** The scanner (`/scan`) ranks symbols by *activity*
+  (volatility + anomalies) — an attention list, never a profit ranking — and the risk tool (`/risk`,
+  `risk.py`) does position sizing: how big a trade can be so you risk a fixed small % with a
+  volatility-based stop. Both are **descriptive / risk management, direction-agnostic** — they never
+  claim which trades will make money, because that edge isn't there.
 
 ## Run it
 
