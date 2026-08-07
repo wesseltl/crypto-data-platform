@@ -56,7 +56,8 @@ Follow one trade through the system:
 | `marketdata/storage.py` | Persistence layer — the SQLite schema and read/write functions for `trades` and `candles`. |
 | `marketdata/aggregator.py` | **The core** — turns raw trades into OHLCV + VWAP candles. |
 | `marketdata/quality.py` | Data-quality checks — finds gaps in the candle time-series and reports coverage. |
-| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/symbols`, plus the dashboard. |
+| `marketdata/volatility.py` | Analytics — EWMA volatility forecast (RiskMetrics λ=0.94) → expected-range bands. Forecasts *range*, not direction. |
+| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/volatility`, `/symbols`, plus the dashboard. |
 | `static/index.html` | Live candlestick dashboard, no external libraries. |
 | `tests/test_core.py` | Unit tests for the storage + aggregation logic. |
 | `load_and_demo.py` | Runs the full pipeline on already-captured trades. |
@@ -83,6 +84,11 @@ Follow one trade through the system:
 - **Completeness is checked, not assumed.** `quality.py` compares the expected buckets against what's
   actually stored and reports the gaps — because a time-series you haven't verified is a time-series you
   can't trust. Exposed at `GET /gaps?symbol=BTC&interval=1h`.
+- **Analytics that are honest about what's forecastable.** `volatility.py` forecasts *volatility* — how
+  big the next move is likely to be — with an EWMA model (RiskMetrics λ=0.94), and returns ±1σ/±2σ
+  expected-range bands. It deliberately forecasts **range, not direction**: which way price goes next is
+  a coin flip and the code never pretends otherwise. Exposed at `GET /volatility?symbol=BTC&interval=1h`
+  and shown live on the dashboard.
 
 ## Run it
 

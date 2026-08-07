@@ -19,7 +19,14 @@
          background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:.45rem .9rem; }
   .tab.active { color:#0d1117; background:var(--accent); border-color:var(--accent); font-weight:600; }
   .price { font-family:ui-monospace,Menlo,monospace; font-size:2rem; font-weight:600; margin:.2rem 0; }
-  .meta { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.8rem; margin-bottom:1rem; }
+  .meta { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.8rem; margin-bottom:.6rem; }
+  .forecast { background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--accent);
+              border-radius:10px; padding:.7rem .9rem; margin:0 0 1rem; }
+  .forecast .flabel { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.68rem;
+                      text-transform:uppercase; letter-spacing:.08em; margin-bottom:.35rem; }
+  .forecast .frow { display:flex; gap:1.3rem; flex-wrap:wrap; font-family:ui-monospace,Menlo,monospace; font-size:.82rem; }
+  .forecast b { color:var(--text); font-weight:600; }
+  .forecast .fnote { color:var(--dim); font-size:.7rem; margin-top:.45rem; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:.8rem; }
   canvas { width:100%; height:340px; display:block; }
   .legend { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:.7rem; margin-top:.5rem; }
@@ -33,6 +40,8 @@
   <div class="tabs" id="tabs"></div>
   <div class="price" id="price">—</div>
   <div class="meta" id="meta">loading…</div>
+
+  <div class="forecast" id="forecast"></div>
 
   <div class="card"><canvas id="chart"></canvas></div>
   <div class="legend" id="legend">1-minute candles · green = up · red = down</div>
@@ -61,13 +70,32 @@ async function init(){
 
 async function refresh(){
   if(!symbol) { document.getElementById("meta").textContent = "no data — run the collector"; return; }
-  const [px, st, cd] = await Promise.all([
-    j(`/price?symbol=${symbol}`), j(`/stats?symbol=${symbol}`), j(`/candles?symbol=${symbol}&interval=${interval}&limit=60`)]);
+  const [px, st, cd, vf] = await Promise.all([
+    j(`/price?symbol=${symbol}`), j(`/stats?symbol=${symbol}`),
+    j(`/candles?symbol=${symbol}&interval=${interval}&limit=60`),
+    j(`/volatility?symbol=${symbol}&interval=${interval}`)]);
   const p = px.price ? px.price.price : null;
   document.getElementById("price").textContent = p!=null ? "$"+p.toLocaleString(undefined,{maximumFractionDigits:2}) : "—";
   document.getElementById("meta").textContent =
      `${st.trades} trades  ·  volume ${(st.volume||0).toLocaleString(undefined,{maximumFractionDigits:2})}  ·  ${cd.candles.length} candles`;
+  renderForecast(vf);
   draw(cd.candles);
+}
+
+function renderForecast(vf){
+  const el = document.getElementById("forecast");
+  if(!vf || vf.error || vf.last_close==null || !vf.expected_range_1sigma){ el.innerHTML = ""; return; }
+  const f = n => n.toLocaleString(undefined,{maximumFractionDigits:2});
+  const r1 = vf.expected_range_1sigma, r2 = vf.expected_range_2sigma;
+  el.innerHTML =
+    `<div class="flabel">Volatility forecast · next ${vf.interval} · EWMA (λ=0.94)</div>` +
+    `<div class="frow">` +
+      `<span>expected move <b>±${(vf.expected_move_pct||0).toFixed(2)}%</b></span>` +
+      `<span>annualized <b>${vf.annualized_vol_pct!=null ? vf.annualized_vol_pct.toFixed(1)+"%" : "—"}</b></span>` +
+      `<span>1σ range <b>$${f(r1.low)} – $${f(r1.high)}</b></span>` +
+      `<span>2σ range <b>$${f(r2.low)} – $${f(r2.high)}</b></span>` +
+    `</div>` +
+    `<div class="fnote">Range / risk forecast only — says nothing about direction (up vs. down is a coin flip).</div>`;
 }
 
 function draw(candles){

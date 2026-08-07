@@ -1,4 +1,5 @@
 """Unit tests for the pipeline core — run: python3 -m unittest discover tests"""
+import math
 import os
 import sys
 import tempfile
@@ -8,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from marketdata import aggregator, backfill, quality, storage
+from marketdata import aggregator, backfill, quality, storage, volatility
 
 
 class TestAggregator(unittest.TestCase):
@@ -99,6 +100,39 @@ class TestQuality(unittest.TestCase):
         self.assertEqual(rep["expected"], 4)
         self.assertEqual(rep["missing"], 1)
         self.assertEqual(rep["gap_starts"], [120_000])
+
+
+class TestVolatility(unittest.TestCase):
+    def test_log_returns(self):
+        r = volatility.log_returns([100.0, 110.0, 99.0])
+        self.assertAlmostEqual(r[0], math.log(1.1))
+        self.assertAlmostEqual(r[1], math.log(99 / 110))
+
+    def test_ewma_vol_zero_for_flat_series(self):
+        self.assertEqual(volatility.ewma_vol([0.0, 0.0, 0.0]), 0.0)
+
+    def test_ewma_vol_positive_when_moving(self):
+        self.assertGreater(volatility.ewma_vol([0.01, -0.02, 0.015, -0.01]), 0.0)
+
+    def test_forecast_bands_ordered_and_symmetric_in_logspace(self):
+        closes = [100, 101, 99, 102, 98, 103, 97, 104, 96, 105]
+        f = volatility.forecast(closes, "1h")
+        last = f["last_close"]
+        b1, b2 = f["expected_range_1sigma"], f["expected_range_2sigma"]
+        # 1σ band brackets the last price
+        self.assertLess(b1["low"], last)
+        self.assertGreater(b1["high"], last)
+        # 2σ band is wider than 1σ on both sides
+        self.assertLess(b2["low"], b1["low"])
+        self.assertGreater(b2["high"], b1["high"])
+        # it forecasts range, not direction — no directional field is emitted
+        self.assertNotIn("direction", f)
+        self.assertGreaterEqual(f["sigma_period"], 0.0)
+
+    def test_forecast_empty_is_safe(self):
+        f = volatility.forecast([], "1h")
+        self.assertEqual(f["n_returns"], 0)
+        self.assertEqual(f["sigma_period"], 0.0)
 
 
 if __name__ == "__main__":
