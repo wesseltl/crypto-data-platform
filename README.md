@@ -1,5 +1,8 @@
 # Crypto Market-Data Platform
 
+**▶ Live demo:** https://wesseltl.github.io/crypto-data-platform/ — a candlestick dashboard rendered
+from real BTC / ETH / SOL market data, straight out of this pipeline.
+
 A real-time crypto **market-data pipeline** — it ingests live trades, stores them, and turns them into
 clean **OHLCV candles** you can query. This is the shape of the infrastructure that crypto exchanges,
 trading firms, and data vendors run internally.
