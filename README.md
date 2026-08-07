@@ -1,5 +1,7 @@
 # Crypto Market-Data Platform
 
+[![CI](https://github.com/wesseltl/crypto-data-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/wesseltl/crypto-data-platform/actions/workflows/ci.yml)
+
 **▶ Live demo:** https://wesseltl.github.io/crypto-data-platform/ — a candlestick dashboard rendered
 from real BTC / ETH / SOL market data, straight out of this pipeline.
 
@@ -50,9 +52,11 @@ Follow one trade through the system:
 | File | What it is |
 |---|---|
 | `marketdata/collector.py` | Live ingestion — connects to the exchange websocket, subscribes to trades, writes them to storage. Reconnects with exponential backoff (real connections drop). |
+| `marketdata/backfill.py` | Historical ingestion — pulls past candles from the exchange REST API into the same `candles` table (stdlib only). Complements the live path for history. |
 | `marketdata/storage.py` | Persistence layer — the SQLite schema and read/write functions for `trades` and `candles`. |
 | `marketdata/aggregator.py` | **The core** — turns raw trades into OHLCV + VWAP candles. |
-| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/symbols`, plus the dashboard. |
+| `marketdata/quality.py` | Data-quality checks — finds gaps in the candle time-series and reports coverage. |
+| `marketdata/api.py` | Query service (stdlib `http.server`) — `/candles`, `/price`, `/stats`, `/gaps`, `/symbols`, plus the dashboard. |
 | `static/index.html` | Live candlestick dashboard, no external libraries. |
 | `tests/test_core.py` | Unit tests for the storage + aggregation logic. |
 | `load_and_demo.py` | Runs the full pipeline on already-captured trades. |
@@ -73,6 +77,12 @@ Follow one trade through the system:
   simple mean because it weights by how much traded at each price — a standard market-data metric.
 - **Storage is a swappable interface.** SQLite here for zero-setup; the schema and access patterns are
   identical on TimescaleDB / DuckDB / ClickHouse in production — you'd swap the connection, not the logic.
+- **Two ingestion paths, one table.** Live data is aggregated from raw trades (true VWAP); history is
+  backfilled from the exchange's REST candles (VWAP left `NULL` — no per-trade data to compute it, so we
+  don't fake it). Both write the same `candles` table, so every consumer is source-agnostic.
+- **Completeness is checked, not assumed.** `quality.py` compares the expected buckets against what's
+  actually stored and reports the gaps — because a time-series you haven't verified is a time-series you
+  can't trust. Exposed at `GET /gaps?symbol=BTC&interval=1h`.
 
 ## Run it
 
@@ -80,15 +90,17 @@ Follow one trade through the system:
 pip install -r requirements.txt
 
 python3 marketdata/collector.py BTC,ETH,SOL 60   # collect 60s of live trades → DB
+python3 -m marketdata.backfill BTC,ETH,SOL 1h 240 # (or) backfill 240h of history from REST
 python3 load_and_demo.py                          # (or) run the pipeline on captured trades
 python3 marketdata/api.py 8000                    # serve API + dashboard → http://localhost:8000
-python3 -m unittest discover tests                # run the tests
+python3 -m unittest discover tests                # run the tests (also run in CI on every push)
 
 docker build -t marketdata . && docker run -p 8000:8000 marketdata   # or containerised
 ```
 
 ## What it demonstrates
 
-Real-time data ingestion (websockets, reconnection), a well-designed storage layer (immutable source of
-truth + derived views, idempotency), aggregation (OHLCV / VWAP), a queryable service, a dashboard, unit
-tests, and containerisation — the core toolkit of a crypto data / infrastructure engineer.
+Real-time data ingestion (websockets, reconnection) **and** historical backfill (REST), a well-designed
+storage layer (immutable source of truth + derived views, idempotency), aggregation (OHLCV / VWAP),
+data-quality / gap detection, a queryable service, a dashboard, unit tests running in **CI on every
+push**, and containerisation — the core toolkit of a crypto data / infrastructure engineer.

@@ -6,6 +6,7 @@ Endpoints:
     GET /price?symbol=BTC                  -> latest trade price
     GET /candles?symbol=BTC&interval=1m&limit=100
     GET /stats?symbol=BTC                  -> trade count, span, volume, last price
+    GET /gaps?symbol=BTC&interval=1m       -> candle-coverage / missing-bucket report
 
 Run:  python3 marketdata/api.py 8000     (then open http://localhost:8000)
 In production this is a drop-in swap for FastAPI; the query logic (storage.*) is unchanged.
@@ -21,7 +22,8 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from marketdata import storage
+from marketdata import quality, storage
+from marketdata.aggregator import INTERVAL_MS
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -67,6 +69,11 @@ class Handler(BaseHTTPRequestHandler):
                                    "candles": list(reversed(candles))})   # oldest -> newest
             if u.path == "/stats":
                 return self._send(_stats(con, q.get("symbol", "")))
+            if u.path == "/gaps":
+                interval = q.get("interval", "1m")
+                if interval not in INTERVAL_MS:
+                    return self._send({"error": f"unknown interval {interval!r}"}, 400)
+                return self._send(quality.coverage_report(con, q.get("symbol", ""), interval))
             return self._send({"error": "unknown endpoint"}, 404)
         finally:
             con.close()
